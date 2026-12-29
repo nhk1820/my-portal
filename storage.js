@@ -7,7 +7,7 @@ const PortalStorage = (() => {
   const DB_VERSION = 2;
   const STORES = ['sites', 'pages', 'categories', 'backgrounds', 'settings'];
   const OUTBOX = 'outbox'; // 同期を使うとき、クラウドへまだ送っていない変更の一覧
-  const SYNCED_SETTINGS = ['favicons', 'transparency']; // 端末どうしでそろえる設定。ほかの設定は端末ごとです。
+  const SYNCED_SETTINGS = ['favicons', 'cardTransparency']; // 端末どうしでそろえる設定。ほかの設定は端末ごとです。
 
   let db = null;
 
@@ -228,12 +228,12 @@ const PortalStorage = (() => {
 
   // バックアップ用のファイルを作ります。背景画像は文字に変換して、同じファイルに入れます。
   async function createBackup(state, includeImages) {
-    const { favicons = true, transparency, fixedBackgroundId = null } = state.settings;
+    const { favicons = true, cardTransparency, fixedBackgroundId = null } = state.settings;
     const backup = {
       app: BACKUP_APP,
       version: BACKUP_VERSION,
       exportedAt: new Date().toISOString(),
-      settings: { favicons, transparency, fixedBackgroundId: includeImages ? fixedBackgroundId : null },
+      settings: { favicons, cardTransparency, fixedBackgroundId: includeImages ? fixedBackgroundId : null },
       categories: state.categories,
       sites: state.sites,
       pages: state.pages,
@@ -263,7 +263,7 @@ const PortalStorage = (() => {
 
     const textOf = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
     const numberOf = (value, fallback) => (Number.isFinite(value) ? value : fallback);
-    const transparencyOf = (value) => (Number.isFinite(value) ? Math.min(70, Math.max(10, value)) : undefined);
+    const transparencyOf = (value) => (Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : undefined);
     // 番号（id）と名前があるものだけを残し、同じ番号の重複を取り除きます。
     const valid = (items) => {
       const seen = new Set();
@@ -289,7 +289,7 @@ const PortalStorage = (() => {
       }));
     const hasImages = Array.isArray(raw.backgrounds);
     const backgrounds = hasImages ? valid(raw.backgrounds)
-      .map((item) => ({ id: item.id, name: textOf(item.name, 60), transparency: transparencyOf(item.transparency), target: ['pc', 'phone'].includes(item.target) ? item.target : 'both', addedAt: numberOf(item.addedAt, 0), blob: dataUrlToBlob(item.data) }))
+      .map((item) => ({ id: item.id, name: textOf(item.name, 60), cardTransparency: transparencyOf(item.cardTransparency), target: ['pc', 'phone'].includes(item.target) ? item.target : 'both', addedAt: numberOf(item.addedAt, 0), blob: dataUrlToBlob(item.data) }))
       .filter((item) => item.blob) : [];
     const fixed = raw.settings?.fixedBackgroundId;
     return {
@@ -301,7 +301,7 @@ const PortalStorage = (() => {
       skipped: raw.pages.length - pages.length + (hasImages ? raw.backgrounds.length - backgrounds.length : 0),
       settings: {
         favicons: raw.settings?.favicons !== false,
-        transparency: transparencyOf(raw.settings?.transparency),
+        cardTransparency: transparencyOf(raw.settings?.cardTransparency),
         fixedBackgroundId: backgrounds.some((item) => item.id === fixed) ? fixed : null,
       },
     };

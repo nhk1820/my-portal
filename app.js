@@ -914,7 +914,7 @@
 
   // ===== 背景画像 =====
 
-  const DEFAULT_TRANSPARENCY = 45; // カードの透明度（%）
+  const DEFAULT_TRANSPARENCY = 100; // リンクとカテゴリの枠の透明度（%）。100で完全に透明です
   const MAX_IMAGE_SIZE = 2560; // 保存する画像の長い辺（ピクセル）
   let backgroundId = null; // 今表示している画像
   const imageUrls = new Map(); // 画像の番号 → ブラウザ内で使う一時的なURL
@@ -928,7 +928,7 @@
   const sortedBackgrounds = () => [...state.backgrounds].sort((a, b) => isUsable(b) - isUsable(a) || a.addedAt - b.addedAt);
   const currentBackground = () => findById(usableBackgrounds(), backgroundId);
   const fixedBackground = () => findById(usableBackgrounds(), state.settings.fixedBackgroundId);
-  const currentTransparency = () => (currentBackground() ?? state.settings).transparency ?? DEFAULT_TRANSPARENCY;
+  const currentTransparency = () => (currentBackground() ?? state.settings).cardTransparency ?? DEFAULT_TRANSPARENCY;
 
   function imageUrl(background) {
     if (!imageUrls.has(background.id)) imageUrls.set(background.id, URL.createObjectURL(background.blob));
@@ -944,7 +944,7 @@
   }
 
   function showTransparency(value) {
-    document.documentElement.style.setProperty('--glass-alpha', String(1 - value / 100));
+    document.documentElement.style.setProperty('--card-alpha', String(1 - value / 100));
   }
 
   function renderBackground() {
@@ -1000,7 +1000,7 @@
     const failed = [];
     for (const file of files) {
       try {
-        added.push({ id: newId(), name: file.name.slice(0, 60), blob: await prepareImage(file), transparency: currentTransparency(), target: newImageTarget, addedAt: Date.now() + added.length });
+        added.push({ id: newId(), name: file.name.slice(0, 60), blob: await prepareImage(file), cardTransparency: currentTransparency(), target: newImageTarget, addedAt: Date.now() + added.length });
       } catch (error) {
         console.warn(file.name, error);
         failed.push(file.name);
@@ -1034,7 +1034,7 @@
 
   function saveTransparency(value) {
     const background = currentBackground();
-    return save([background ? put('backgrounds', { ...background, transparency: value }) : saveSetting('transparency', value)]);
+    return save([background ? put('backgrounds', { ...background, cardTransparency: value }) : saveSetting('cardTransparency', value)]);
   }
 
   // ===== バックアップ =====
@@ -1087,9 +1087,9 @@
   }
 
   function replaceChanges(backup) {
-    const { fixedBackgroundId, favicons, transparency } = backup.settings;
+    const { fixedBackgroundId, favicons, cardTransparency } = backup.settings;
     const changes = ['pages', 'sites', 'categories'].flatMap((store) => [{ store, clear: true }, ...backup[store].map((item) => put(store, item))]);
-    changes.push(saveSetting('favicons', favicons), saveSetting('transparency', transparency));
+    changes.push(saveSetting('favicons', favicons), saveSetting('cardTransparency', cardTransparency));
     if (backup.hasImages) {
       changes.push({ store: 'backgrounds', clear: true }, ...backup.backgrounds.map((item) => put('backgrounds', item)), saveSetting('fixedBackgroundId', fixedBackgroundId));
       if (fixedBackgroundId) backgroundId = fixedBackgroundId;
@@ -1303,13 +1303,13 @@
         h('button', { type: 'button', class: 'button primary', 'data-key': 'add-image', onclick: () => $('#image-file').click() }, '＋ 背景画像を追加'),
         h('p', {}, '一度に何枚でも選べます。ページを開くたびに、その端末用の画像から、前回と違うものを表示します。スマホ用は縦長、PC用は横長の画像が合います。')),
       h('div', { class: 'panel-group' },
-        h('label', { class: 'slider' }, h('span', {}, 'カードの透明度 ', output),
+        h('label', { class: 'slider' }, h('span', {}, 'リンクの枠の透明度 ', output),
           h('input', {
-            type: 'range', min: '10', max: '70', step: '5', value: String(value), 'data-key': 'transparency',
+            type: 'range', min: '0', max: '100', step: '5', value: String(value), 'data-key': 'transparency',
             oninput: (event) => { output.textContent = `${event.target.value}%`; showTransparency(Number(event.target.value)); },
             onchange: (event) => saveTransparency(Number(event.target.value)),
           })),
-        h('p', {}, '今の背景に合わせて調整できます。背景画像ごとに覚えます。')),
+        h('p', {}, '100%で完全に透明です。文字が読みにくい背景では、数字を下げてください。背景画像ごとに覚えます。')),
       state.backgrounds.length
         ? h('ul', { class: 'thumbs' }, sortedBackgrounds().map((background) => {
           const current = background.id === backgroundId;
