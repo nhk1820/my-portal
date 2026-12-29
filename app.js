@@ -468,13 +468,15 @@
   }
 
   // 「ページ名 - サイト名」のような題名を、サイト名とページ名に分けます。
-  function guessNames(title, url) {
+  const splitTitle = (title) => title.split(/\s+[-–—|:]\s+|\s*[｜|]\s*/).map((part) => part.trim()).filter(Boolean);
+  // sharedName は、同じサイトのほかのページの題名にも共通して付いている名前です。
+  function guessNames(title, url, sharedName) {
     const host = hostOf(url);
     const known = state.pages.find((page) => hostOf(page.url) === host);
-    const parts = title.split(/\s+[-–—|:]\s+|\s*[｜|]\s*/).map((part) => part.trim()).filter(Boolean);
+    const parts = splitTitle(title);
     const compact = (text) => normalize(text).replace(/[\s.]/g, '');
     const isSiteName = (part) => compact(part).length >= 2 && [compact(host), compact(nameFromHost(host))].includes(compact(part));
-    const index = parts.findLastIndex(isSiteName);
+    const index = parts.findLastIndex((part) => isSiteName(part) || part === sharedName);
     // 「Amazon.co.jp」と「Amazon」のような表記の違いは、ドメイン名から作った名前にそろえます。
     const found = parts[index];
     const siteName = known ? siteOf(known).name : found && compact(found) !== compact(host) ? found : nameFromHost(host);
@@ -513,16 +515,53 @@
   // 取り込む前の一覧を作ります。使えないURLと、一覧の中で重なるURLは除きます。
   function prepareBulk(links) {
     const registered = new Set(state.pages.map((page) => page.url));
-    const seen = new Set();
-    const items = [];
+    const found = new Map();
     for (const link of links) {
       const url = PortalStorage.cleanUrl(link.url);
-      if (!url || seen.has(url)) continue;
-      seen.add(url);
-      const exists = registered.has(url);
-      items.push({ url, category: link.category, exists, selected: !exists, ...guessNames(link.title, url) });
+      if (url && !found.has(url)) found.set(url, { url, title: link.title, category: link.category });
     }
+    const items = [...Map.groupBy(found.values(), ({ url }) => siteKeyOf(url)).values()].flatMap((members) => {
+      const sharedName = findSharedName(members.map(({ title }) => title));
+      return members.map(({ url, title, category }) => {
+        const exists = registered.has(url);
+        return { url, category, exists, selected: !exists, ...guessNames(title, url, sharedName) };
+      });
+    });
     return { items, skipped: links.length - items.length };
+  }
+
+  // 「動画1 - ニコニコ動画」「動画2 - ニコニコ動画」のように、題名の終わりに共通する名前を探します。
+  function findSharedName(titles) {
+    const endings = titles.map(splitTitle).filter((parts) => parts.length > 1).map((parts) => parts.at(-1));
+    if (endings.length < 2) return undefined;
+    const name = mostCommon(endings);
+    return endings.filter((ending) => ending === name).length > titles.length / 2 ? name : undefined;
+  }
+
+  // 同じサイトかどうかを見分けるための名前です。スマホ用や短縮用のアドレスも、元のサイトと同じとみなします。
+  const SHORT_HOSTS = { 'youtu.be': 'www.youtube.com' };
+  function siteKeyOf(url) {
+    const { host } = new URL(url);
+    return (SHORT_HOSTS[host] ?? host).replace(/^(www|m|mobile|sp)\./, '');
+  }
+
+  const mostCommon = (values) => [...Map.groupBy(values, (value) => value)].sort((a, b) => b[1].length - a[1].length)[0][0];
+
+  // 同じサイトのリンクを、トップページ1つにまとめた項目を作ります。
+  function mergeSite(members) {
+    const registered = new Set(state.pages.map((page) => page.url));
+    const isTop = ({ url }) => new URL(url).pathname === '/' && !new URL(url).search;
+    const isMain = ({ url }) => !/^(m|mobile|sp)\./.test(new URL(url).host);
+    const top = members.find((item) => isTop(item) && isMain(item)) ?? members.find(isTop);
+    const base = new URL((top ?? members.find((item) => isMain(item) && item.url.startsWith('https:')) ?? members.find(isMain) ?? members[0]).url);
+    const url = `${base.protocol}//${SHORT_HOSTS[base.host] ?? base.host}/`;
+    const exists = registered.has(url);
+    return {
+      url, exists, selected: !exists, members,
+      category: top?.category ?? mostCommon(members.map((item) => item.category)),
+      siteName: mostCommon(members.map((item) => item.siteName)),
+      pageName: 'トップページ',
+    };
   }
 
   function openBulkDialog() {
@@ -553,9 +592,21 @@
 
   // 追加する前に、選んだり名前を直したりする画面です。
   function showBulkList({ items, skipped }) {
+    const sites = Map.groupBy(items, (item) => siteKeyOf(item.url));
+    const merged = new Map([...sites].filter(([, members]) => members.length > 1).map(([key, members]) => [key, mergeSite(members)]));
+    const separate = new Set(); // まとめずに、1件ずつ並べるサイト
+    const openCategories = new Set([items[0].category]);
+    let merge = true;
+    let visible = [];
+
+    const isMerged = (key) => merge && merged.has(key) && !separate.has(key);
+    const visibleItems = () => [...sites].flatMap(([key, members]) => (isMerged(key) ? [merged.get(key)] : members));
+
     const error = h('p', { class: 'form-error', role: 'alert' });
+    const summary = h('p', { class: 'bulk-note', role: 'status' });
+    const list = h('div', { class: 'bulk-list' });
     const addButton = h('button', { type: 'button', class: 'button primary', onclick: async () => {
-      const selected = items.filter((item) => item.selected);
+      const selected = visible.filter((item) => item.selected);
       if (selected.some((item) => !item.siteName.trim() || !item.pageName.trim())) {
         error.textContent = 'サイト名かページ名が空のリンクがあります。入力するか、チェックを外してください。';
         return;
@@ -564,10 +615,10 @@
       if (await saveBulk(selected)) $('#bulk-dialog').close();
       else addButton.disabled = false;
     } });
-    const refreshers = [];
+    let refreshers = [];
     const refresh = () => {
       refreshers.forEach((update) => update());
-      const count = items.filter((item) => item.selected).length;
+      const count = visible.filter((item) => item.selected).length;
       addButton.textContent = `選んだ${count}件を追加`;
       addButton.disabled = count === 0;
     };
@@ -576,38 +627,71 @@
       refresh();
     };
 
-    const groups = [...Map.groupBy(items, (item) => item.category)].map(([category, members], index) => {
-      const groupCheck = h('input', { type: 'checkbox', 'aria-label': `${category}をすべて選ぶ`, onclick: (event) => event.stopPropagation(), onchange: (event) => setAll(members, event.target.checked) });
-      const count = h('span', { class: 'count' });
-      refreshers.push(() => {
-        const selected = members.filter((item) => item.selected).length;
-        groupCheck.checked = selected === members.length;
-        groupCheck.indeterminate = selected > 0 && selected < members.length;
-        count.textContent = `${members.length}件中${selected}件`;
+    // 行の右端です。まとめたサイトには「分ける」、分けたサイトの最初の行には「まとめる」を出します。
+    function rowNote(item) {
+      const key = siteKeyOf(item.url);
+      const address = item.exists ? '登録済み' : item.url.replace(/^https?:\/\/(www\.)?/, '');
+      const toggle = (label, action) => h('button', { type: 'button', class: 'button slim', onclick: () => { action(); draw(); } }, label);
+      const split = () => {
+        separate.add(key);
+        item.members.forEach((member) => openCategories.add(member.category));
+      };
+      const join = () => {
+        separate.delete(key);
+        openCategories.add(merged.get(key).category);
+      };
+      return h('div', { class: 'bulk-side' },
+        h('span', { class: 'row-name', title: item.url }, address),
+        item.members && h('span', { class: 'bulk-merged' }, `${item.members.length}件を1つに`, toggle('分ける', split)),
+        merge && separate.has(key) && sites.get(key)[0] === item && toggle(`${sites.get(key).length}件をまとめる`, join));
+    }
+
+    function draw() {
+      const { scrollTop } = list;
+      refreshers = [];
+      visible = visibleItems();
+      const groups = [...Map.groupBy(visible, (item) => item.category)].map(([category, members]) => {
+        const groupCheck = h('input', { type: 'checkbox', 'aria-label': `${category}をすべて選ぶ`, onclick: (event) => event.stopPropagation(), onchange: (event) => setAll(members, event.target.checked) });
+        const count = h('span', { class: 'count' });
+        refreshers.push(() => {
+          const selected = members.filter((item) => item.selected).length;
+          groupCheck.checked = selected === members.length;
+          groupCheck.indeterminate = selected > 0 && selected < members.length;
+          count.textContent = `${members.length}件中${selected}件`;
+        });
+        const rows = members.map((item) => {
+          const check = h('input', { type: 'checkbox', 'aria-label': `${item.siteName}の${item.pageName}を選ぶ`, onchange: (event) => { item.selected = event.target.checked; refresh(); } });
+          refreshers.push(() => { check.checked = item.selected; });
+          return h('div', { class: 'bulk-row' }, check,
+            h('input', { type: 'text', maxlength: '60', 'aria-label': 'サイト名', value: item.siteName, oninput: (event) => { item.siteName = event.target.value; } }),
+            h('input', { type: 'text', maxlength: '60', 'aria-label': 'ページ名', value: item.pageName, oninput: (event) => { item.pageName = event.target.value; } }),
+            rowNote(item));
+        });
+        return h('details', {
+          open: openCategories.has(category),
+          ontoggle: (event) => (event.target.open ? openCategories.add(category) : openCategories.delete(category)),
+        }, h('summary', {}, groupCheck, h('span', { class: 'row-name' }, category), count), rows);
       });
-      const rows = members.map((item) => {
-        const check = h('input', { type: 'checkbox', 'aria-label': `${item.pageName}を選ぶ`, onchange: (event) => { item.selected = event.target.checked; refresh(); } });
-        refreshers.push(() => { check.checked = item.selected; });
-        return h('div', { class: 'bulk-row' }, check,
-          h('input', { type: 'text', maxlength: '60', 'aria-label': 'サイト名', value: item.siteName, oninput: (event) => { item.siteName = event.target.value; } }),
-          h('input', { type: 'text', maxlength: '60', 'aria-label': 'ページ名', value: item.pageName, oninput: (event) => { item.pageName = event.target.value; } }),
-          h('span', { class: 'row-name', title: item.url }, item.exists ? '登録済み' : item.url.replace(/^https?:\/\/(www\.)?/, '')));
-      });
-      return h('details', { open: index === 0 }, h('summary', {}, groupCheck, h('span', { class: 'row-name' }, category), count), rows);
-    });
+      list.replaceChildren(...groups);
+      list.scrollTop = scrollTop;
+      summary.textContent = `${items.length}件見つかりました。${visible.length < items.length ? `同じサイトをまとめて、${visible.length}件にしています。` : ''}左がサイト名、中央がページ名です。ここで直せます。${skipped > 0 ? `同じURLや、開けない形式の${skipped}件は除きました。` : ''}`;
+      refresh();
+    }
 
     $('#bulk-body').replaceChildren(
-      h('p', { class: 'bulk-note' }, `${items.length}件見つかりました。左がサイト名、中央がページ名です。ここで直せます。`,
-        skipped > 0 && ` 同じURLや、開けない形式の${skipped}件は除きました。`),
+      summary,
+      ...(merged.size > 0 ? [h('label', { class: 'check' },
+        h('input', { type: 'checkbox', id: 'bulk-merge', checked: true, onchange: (event) => { merge = event.target.checked; draw(); } }),
+        '同じサイトのページは、トップページ1つにまとめる')] : []),
       h('div', { class: 'bulk-tools' },
-        h('button', { type: 'button', class: 'button slim', onclick: () => setAll(items.filter((item) => !item.exists), true) }, 'すべて選ぶ'),
-        h('button', { type: 'button', class: 'button slim', onclick: () => setAll(items, false) }, 'すべて外す')),
-      h('div', { class: 'bulk-list' }, groups),
+        h('button', { type: 'button', class: 'button slim', onclick: () => setAll(visible.filter((item) => !item.exists), true) }, 'すべて選ぶ'),
+        h('button', { type: 'button', class: 'button slim', onclick: () => setAll(visible, false) }, 'すべて外す')),
+      list,
       error,
       h('div', { class: 'dialog-actions' },
         h('button', { type: 'button', class: 'button', onclick: openBulkDialog }, '戻る'),
         addButton));
-    refresh();
+    draw();
   }
 
   function saveBulk(items) {

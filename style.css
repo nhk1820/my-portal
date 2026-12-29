@@ -255,6 +255,8 @@ legend { padding: 0 4px; font-size: 13.5px; }
 .bulk-block p, .bulk-note { color: var(--ink-soft); font-size: 13.5px; }
 .bulk-block label { width: 100%; }
 .bulk-tools { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+#bulk-merge { flex: none; }
+.bulk-note + .check { margin-top: 8px; }
 .bulk-list { max-height: 52vh; overflow-y: auto; border-block: 1px solid var(--line); }
 .bulk-list summary { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .bulk-list summary::-webkit-details-marker { display: none; }
@@ -263,6 +265,10 @@ legend { padding: 0 4px; font-size: 13.5px; }
 .bulk-row { display: grid; grid-template-columns: 16px minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 10px; padding: 5px 4px 5px 26px; }
 .bulk-row input[type="text"] { padding: 4px 8px; font-size: 14px; }
 .bulk-row .row-name { color: var(--ink-soft); font-size: 12.5px; }
+
+.bulk-side { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.bulk-side .row-name { flex: 1 1 100%; }
+.bulk-merged { display: flex; align-items: center; gap: 8px; font-size: 12.5px; white-space: nowrap; }
 
 /* 編集パネル */
 .panel {
