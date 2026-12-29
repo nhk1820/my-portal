@@ -9,6 +9,8 @@
 
   const isTouch = matchMedia('(pointer: coarse)').matches; // スマホなど、指で操作する端末かどうか
 
+  const thisDevice = isTouch && Math.min(screen.width, screen.height) < 680 ? 'phone' : 'pc'; // 背景画像の使い分けに使います
+
   let state = { sites: [], pages: [], categories: [], backgrounds: [], settings: {} };
   let sortMode = false;
   let panelTab = 'categories';
@@ -833,8 +835,15 @@
   let backgroundId = null; // 今表示している画像
   const imageUrls = new Map(); // 画像の番号 → ブラウザ内で使う一時的なURL
 
-  const sortedBackgrounds = () => [...state.backgrounds].sort((a, b) => a.addedAt - b.addedAt);
-  const currentBackground = () => findById(state.backgrounds, backgroundId);
+  const TARGETS = { pc: 'PC用', phone: 'スマホ用', both: '両方' }; // 画像を使う端末
+  const targetOf = (background) => background.target ?? 'both';
+  const isUsable = (background) => ['both', thisDevice].includes(targetOf(background));
+  const usableBackgrounds = () => state.backgrounds.filter(isUsable);
+
+  // この端末で使う画像を先に、追加した順に並べます。
+  const sortedBackgrounds = () => [...state.backgrounds].sort((a, b) => isUsable(b) - isUsable(a) || a.addedAt - b.addedAt);
+  const currentBackground = () => findById(usableBackgrounds(), backgroundId);
+  const fixedBackground = () => findById(usableBackgrounds(), state.settings.fixedBackgroundId);
   const currentTransparency = () => (currentBackground() ?? state.settings).transparency ?? DEFAULT_TRANSPARENCY;
 
   function imageUrl(background) {
@@ -844,8 +853,9 @@
 
   // 指定した画像以外から、1枚をランダムに選びます。1枚しかなければ、その画像になります。
   function pickBackground(exceptId) {
-    const others = state.backgrounds.filter((background) => background.id !== exceptId);
-    const choices = others.length ? others : state.backgrounds;
+    const usable = usableBackgrounds();
+    const others = usable.filter((background) => background.id !== exceptId);
+    const choices = others.length ? others : usable;
     return choices[Math.floor(Math.random() * choices.length)]?.id ?? null;
   }
 
@@ -870,14 +880,14 @@
     $('#fix-background').setAttribute('aria-pressed', String(fixed));
     $('#fix-background').textContent = fixed ? '背景を固定中' : '背景を固定';
     $('#fix-background').disabled = !background;
-    $('#next-background').disabled = state.backgrounds.length < 2;
+    $('#next-background').disabled = usableBackgrounds().length < 2;
   }
 
   // 固定中に別の画像へ切り替えたら、新しい画像のほうを固定します。
   function showBackground(id) {
     backgroundId = id;
     const changes = [saveSetting('lastBackgroundId', id)];
-    if (state.settings.fixedBackgroundId) changes.push(saveSetting('fixedBackgroundId', id));
+    if (fixedBackground()) changes.push(saveSetting('fixedBackgroundId', id));
     return save(changes);
   }
 
@@ -906,7 +916,7 @@
     const failed = [];
     for (const file of files) {
       try {
-        added.push({ id: newId(), name: file.name.slice(0, 60), blob: await prepareImage(file), transparency: currentTransparency(), addedAt: Date.now() + added.length });
+        added.push({ id: newId(), name: file.name.slice(0, 60), blob: await prepareImage(file), transparency: currentTransparency(), target: newImageTarget, addedAt: Date.now() + added.length });
       } catch (error) {
         console.warn(file.name, error);
         failed.push(file.name);
@@ -914,14 +924,21 @@
     }
     if (added.length) {
       const previous = backgroundId;
-      if (!state.settings.fixedBackgroundId) backgroundId = added[0].id;
-      const saved = await save([...added.map((background) => put('backgrounds', background)), saveSetting('lastBackgroundId', backgroundId)], `背景を${added.length}枚追加しました`);
+      if (!fixedBackground() && isUsable(added[0])) backgroundId = added[0].id;
+      const saved = await save([...added.map((background) => put('backgrounds', background)), saveSetting('lastBackgroundId', backgroundId)], `背景を${added.length}枚追加しました（${TARGETS[newImageTarget]}）`);
       if (!saved) {
         backgroundId = previous;
         return;
       }
     }
     if (failed.length) toast(`読み込めない画像がありました：${failed.join('、')}。JPEGかPNGに変換してお試しください。`, true);
+  }
+
+  function changeTarget(background, target) {
+    const next = { ...background, target };
+    const changes = [put('backgrounds', next)];
+    if (!isUsable(next) && state.settings.fixedBackgroundId === background.id) changes.push(saveSetting('fixedBackgroundId', null));
+    return save(changes, `${TARGETS[target]}に変更しました`);
   }
 
   async function deleteBackground(background) {
@@ -1186,13 +1203,21 @@
     ].filter(Boolean);
   }
 
+  let newImageTarget = thisDevice; // 次に追加する画像を使う端末
+  function targetSelect(value, label, key, onChange) {
+    return h('select', { 'aria-label': label, 'data-key': key, onchange: (event) => onChange(event.target.value) },
+      Object.entries(TARGETS).map(([target, name]) => h('option', { value: target, selected: target === value }, name)));
+  }
+
   function backgroundPanel() {
     const value = currentTransparency();
     const output = h('span', {}, `${value}%`);
     return [
       h('div', { class: 'panel-group' },
+        h('label', {}, '追加する画像を使う端末',
+          targetSelect(newImageTarget, '追加する画像を使う端末', 'new-target', (target) => { newImageTarget = target; })),
         h('button', { type: 'button', class: 'button primary', 'data-key': 'add-image', onclick: () => $('#image-file').click() }, '＋ 背景画像を追加'),
-        h('p', {}, '一度に何枚でも選べます。ページを開くたびに、前回と違う画像を表示します。')),
+        h('p', {}, '一度に何枚でも選べます。ページを開くたびに、その端末用の画像から、前回と違うものを表示します。スマホ用は縦長、PC用は横長の画像が合います。')),
       h('div', { class: 'panel-group' },
         h('label', { class: 'slider' }, h('span', {}, 'カードの透明度 ', output),
           h('input', {
@@ -1204,18 +1229,21 @@
       state.backgrounds.length
         ? h('ul', { class: 'thumbs' }, sortedBackgrounds().map((background) => {
           const current = background.id === backgroundId;
-          const fixed = background.id === state.settings.fixedBackgroundId;
-          return h('li', { class: `thumb${current ? ' current' : ''}` },
+          const usable = isUsable(background);
+          const fixed = usable && background.id === state.settings.fixedBackgroundId;
+          return h('li', { class: `thumb${current ? ' current' : ''}${usable ? '' : ' unused'}` },
             h('img', { src: imageUrl(background), alt: '' }),
             h('div', {},
               h('span', { class: 'row-name', title: background.name }, background.name),
+              targetSelect(targetOf(background), `${background.name}を使う端末`, `target-${background.id}`, (target) => changeTarget(background, target)),
               h('div', { class: 'button-line' },
-                h('button', { type: 'button', class: 'button slim', disabled: current, onclick: () => showBackground(background.id) }, current ? '表示中' : '表示'),
-                h('button', { type: 'button', class: 'button slim', 'aria-pressed': String(fixed), onclick: () => toggleFixedBackground(background.id) }, fixed ? '固定中' : '固定'),
+                h('button', { type: 'button', class: 'button slim', disabled: current || !usable, onclick: () => showBackground(background.id) }, current ? '表示中' : '表示'),
+                h('button', { type: 'button', class: 'button slim', disabled: !usable, 'aria-pressed': String(fixed), onclick: () => toggleFixedBackground(background.id) }, fixed ? '固定中' : '固定'),
                 h('button', { type: 'button', class: 'button slim danger', onclick: () => deleteBackground(background) }, '削除'))));
         }))
         : h('p', { class: 'empty' }, 'まだ画像がありません。今は標準の背景を表示しています。'),
-    ];
+      state.backgrounds.length > 0 && !usableBackgrounds().length && h('p', { class: 'empty' }, `${TARGETS[thisDevice]}の画像がないため、この端末では標準の背景を表示しています。`),
+    ].filter(Boolean);
   }
 
   let includeImages = true; // バックアップに背景画像を含めるかどうか
@@ -1342,7 +1370,7 @@
       }
       // 固定した画像があればそれを、なければ前回と違う画像を選びます。
       const { fixedBackgroundId, lastBackgroundId } = state.settings;
-      backgroundId = findById(state.backgrounds, fixedBackgroundId)?.id ?? pickBackground(lastBackgroundId);
+      backgroundId = findById(usableBackgrounds(), fixedBackgroundId)?.id ?? pickBackground(lastBackgroundId);
       if (backgroundId && backgroundId !== lastBackgroundId) {
         await PortalStorage.write([saveSetting('lastBackgroundId', backgroundId)]);
         await reload();

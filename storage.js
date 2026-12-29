@@ -289,7 +289,7 @@ const PortalStorage = (() => {
       }));
     const hasImages = Array.isArray(raw.backgrounds);
     const backgrounds = hasImages ? valid(raw.backgrounds)
-      .map((item) => ({ id: item.id, name: textOf(item.name, 60), transparency: transparencyOf(item.transparency), addedAt: numberOf(item.addedAt, 0), blob: dataUrlToBlob(item.data) }))
+      .map((item) => ({ id: item.id, name: textOf(item.name, 60), transparency: transparencyOf(item.transparency), target: ['pc', 'phone'].includes(item.target) ? item.target : 'both', addedAt: numberOf(item.addedAt, 0), blob: dataUrlToBlob(item.data) }))
       .filter((item) => item.blob) : [];
     const fixed = raw.settings?.fixedBackgroundId;
     return {

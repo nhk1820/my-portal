@@ -307,7 +307,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .thumb { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; }
 .thumb.current { border-color: var(--accent); }
-.thumb img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.thumb img { display: block; width: 100%; aspect-ratio: 16 / 10; background: #0d171d; object-fit: contain; }
+.thumb.unused img { opacity: .5; }
+.thumb select { padding: 3px 6px; font-size: 13px; }
 .thumb > div { display: grid; gap: 6px; padding: 8px 10px 10px; }
 
 /* お知らせ */
