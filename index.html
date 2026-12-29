@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex">
+  <title>マイポータル</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23315a6e'/%3E%3Cpath d='M9 10h6v6H9zM17 10h6v6h-6zM9 18h6v6H9zM17 18h6v6h-6z' fill='%23fff'/%3E%3C/svg%3E">
+  <!-- スマホのホーム画面に追加したとき、アプリのように開くための設定 -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="マイポータル">
+  <link rel="apple-touch-icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="background" aria-hidden="true"></div>
+
+  <header class="header glass">
+    <h1>マイポータル</h1>
+    <input type="search" id="search" class="search" placeholder="リンクを検索" aria-label="リンクを検索" autocomplete="off" spellcheck="false">
+    <div class="header-actions">
+      <button type="button" class="button primary" id="add-link">＋ リンクを追加</button>
+      <button type="button" class="button" id="sort-toggle" aria-pressed="false">並び替え</button>
+      <button type="button" class="button" id="next-background">次の背景</button>
+      <button type="button" class="button" id="fix-background" aria-pressed="false">背景を固定</button>
+      <button type="button" class="button" id="open-panel">編集・設定</button>
+    </div>
+  </header>
+
+  <p id="sort-hint" class="sort-hint glass" hidden></p>
+
+  <main id="main"></main>
+
+  <!-- リンクの登録・編集 -->
+  <dialog id="link-dialog" class="dialog" aria-labelledby="link-dialog-title">
+    <form id="link-form" novalidate>
+      <h2 id="link-dialog-title"></h2>
+      <button type="button" class="button bulk-link" id="open-bulk">たくさん登録するときは「まとめて追加」</button>
+      <label>URL
+        <input name="url" type="text" inputmode="url" autocomplete="off" placeholder="https://www.example.com/">
+      </label>
+      <label>サイト名
+        <input name="siteName" type="text" list="site-names" maxlength="60" autocomplete="off" placeholder="例：YouTube">
+      </label>
+      <datalist id="site-names"></datalist>
+      <fieldset id="site-rename" hidden>
+        <legend>このサイトには、ほかにもページがあります</legend>
+        <label class="check"><input type="radio" name="siteChange" value="rename" checked> 同じサイトの全ページで、サイト名を変える</label>
+        <label class="check"><input type="radio" name="siteChange" value="split"> このページだけ、別のサイトとして登録する</label>
+      </fieldset>
+      <label>ページ名
+        <input name="pageName" type="text" maxlength="60" autocomplete="off" placeholder="例：登録チャンネル">
+      </label>
+      <label>カテゴリ
+        <select name="categoryId"></select>
+      </label>
+      <label>メモ（なくてもかまいません）
+        <textarea name="memo" rows="3" maxlength="1000"></textarea>
+      </label>
+      <label class="check"><input name="favorite" type="checkbox"> お気に入りに入れる</label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" data-close>やめる</button>
+        <button type="submit" class="button primary">保存する</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- まとめて追加 -->
+  <dialog id="bulk-dialog" class="dialog wide" aria-labelledby="bulk-title">
+    <h2 id="bulk-title">リンクをまとめて追加</h2>
+    <div id="bulk-body"></div>
+  </dialog>
+
+  <!-- 名前の入力（カテゴリ名・サイト名） -->
+  <dialog id="name-dialog" class="dialog small" aria-labelledby="name-dialog-title">
+    <form id="name-form" novalidate>
+      <h2 id="name-dialog-title"></h2>
+      <label><span id="name-label"></span>
+        <input name="name" type="text" maxlength="60" autocomplete="off">
+      </label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" data-close>やめる</button>
+        <button type="submit" class="button primary">保存する</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 同期のログイン -->
+  <dialog id="login-dialog" class="dialog small" aria-labelledby="login-title">
+    <form id="login-form" novalidate>
+      <h2 id="login-title">同期を始める</h2>
+      <p class="bulk-note">Firebaseで登録したメールアドレスとパスワードを入力します。同じものでログインした端末どうしで、リンクと背景画像がそろいます。</p>
+      <label>メールアドレス
+        <input name="email" type="email" autocomplete="username" autocapitalize="off">
+      </label>
+      <label>パスワード
+        <input name="password" type="password" autocomplete="current-password">
+      </label>
+      <p class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" data-close>やめる</button>
+        <button type="submit" class="button primary">ログイン</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 確認 -->
+  <dialog id="confirm-dialog" class="dialog small" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="dialog-actions" id="confirm-actions"></div>
+  </dialog>
+
+  <!-- 編集パネル -->
+  <dialog id="panel" class="panel" aria-labelledby="panel-title">
+    <div class="panel-head">
+      <h2 id="panel-title">編集・設定</h2>
+      <button type="button" class="button" data-close>閉じる</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="編集する項目"></div>
+    <div id="panel-body" role="tabpanel" tabindex="-1"></div>
+  </dialog>
+
+  <input type="file" id="image-file" accept="image/*" multiple hidden>
+  <input type="file" id="bookmark-file" accept=".html,.htm,text/html" hidden>
+  <input type="file" id="backup-file" accept=".json,application/json" hidden>
+
+  <div id="menu" class="menu" role="menu" hidden></div>
+  <div id="toast" class="toast" role="status" popover="manual"></div>
+
+  <script src="storage.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="sync.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
