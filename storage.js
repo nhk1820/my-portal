@@ -7,7 +7,7 @@ const PortalStorage = (() => {
   const DB_VERSION = 2;
   const STORES = ['sites', 'pages', 'categories', 'backgrounds', 'settings'];
   const OUTBOX = 'outbox'; // 同期を使うとき、クラウドへまだ送っていない変更の一覧
-  const SYNCED_SETTINGS = ['favicons', 'cardTransparency']; // 端末どうしでそろえる設定。ほかの設定は端末ごとです。
+  const SYNCED_SETTINGS = ['favicons', 'cardTransparency', 'shortNames']; // 端末どうしでそろえる設定。ほかの設定は端末ごとです。
 
   let db = null;
 
@@ -284,6 +284,7 @@ const PortalStorage = (() => {
     const pages = valid(raw.pages).filter((item) => siteIds.has(item.siteId) && categoryIds.has(item.categoryId) && cleanUrl(item.url))
       .map((item, index) => ({
         id: item.id, siteId: item.siteId, categoryId: item.categoryId, name: textOf(item.name, 60), url: cleanUrl(item.url),
+        ...(textOf(item.title, 300) && { title: textOf(item.title, 300) }),
         memo: textOf(item.memo, 1000), favorite: item.favorite === true,
         order: numberOf(item.order, index + 1), favoriteOrder: numberOf(item.favoriteOrder, index + 1),
       }));

@@ -12,7 +12,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="マイポータル">
   <link rel="apple-touch-icon" href="icon.png">
-  <link rel="stylesheet" href="style.css">
+  <!-- ファイルを直したら ?v= の数字も変えます。古いファイルが混ざるのを防ぎます。 -->
+  <link rel="stylesheet" href="style.css?v=20261230">
 </head>
 <body>
   <div id="background" aria-hidden="true"></div>
@@ -20,21 +21,20 @@
   <header class="header glass">
     <h1>マイポータル</h1>
     <input type="search" id="search" class="search" placeholder="リンクを検索" aria-label="リンクを検索" autocomplete="off" spellcheck="false">
-    <div class="header-actions">
-      <button type="button" class="button primary" id="add-link">＋ リンクを追加</button>
-      <button type="button" class="button" id="sort-toggle" aria-pressed="false">並び替え</button>
-      <button type="button" class="button" id="next-background">次の背景</button>
-      <button type="button" class="button" id="fix-background" aria-pressed="false">背景を固定</button>
-      <button type="button" class="button" id="open-panel">編集・設定</button>
-    </div>
+    <button type="button" class="button gear" id="open-panel" aria-label="追加・編集・設定" title="追加・編集・設定" aria-expanded="false" aria-controls="panel">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.8 1.17V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 3.18 14H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6 1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.72 1.26l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 20.91 10H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
   </header>
 
-  <p id="sort-hint" class="sort-hint glass" hidden></p>
+  <div id="sort-hint" class="sort-hint glass" hidden>
+    <p></p>
+    <button type="button" class="button primary" id="sort-end">並び替えを終了</button>
+  </div>
 
   <main id="main"></main>
 
   <!-- リンクの登録・編集 -->
-  <dialog id="link-dialog" class="dialog" aria-labelledby="link-dialog-title">
+  <dialog id="link-dialog" class="dialog side" aria-labelledby="link-dialog-title">
     <form id="link-form" novalidate>
       <h2 id="link-dialog-title"></h2>
       <button type="button" class="button bulk-link" id="open-bulk">たくさん登録するときは「まとめて追加」</button>
@@ -116,12 +116,20 @@
   </dialog>
 
   <!-- 編集パネル -->
-  <dialog id="panel" class="panel" aria-labelledby="panel-title">
+  <dialog id="panel" class="panel side" aria-labelledby="panel-title">
     <div class="panel-head">
-      <h2 id="panel-title">編集・設定</h2>
+      <h2 id="panel-title">追加・編集・設定</h2>
       <button type="button" class="button" data-close>閉じる</button>
     </div>
     <div class="tabs" role="tablist" aria-label="編集する項目"></div>
+    <div id="panel-menu" class="panel-menu">
+      <button type="button" class="button primary" id="add-link">＋ リンクを追加</button>
+      <button type="button" class="button" id="menu-bulk">リンクをまとめて追加</button>
+      <button type="button" class="button" id="menu-category">＋ カテゴリを追加</button>
+      <button type="button" class="button" id="sort-toggle" aria-pressed="false">並び替え</button>
+      <button type="button" class="button" id="next-background">次の背景</button>
+      <button type="button" class="button" id="fix-background" aria-pressed="false">背景を固定</button>
+    </div>
     <div id="panel-body" role="tabpanel" tabindex="-1"></div>
   </dialog>
 
@@ -132,9 +140,10 @@
   <div id="menu" class="menu" role="menu" hidden></div>
   <div id="toast" class="toast" role="status" popover="manual"></div>
 
-  <script src="storage.js"></script>
+  <script src="storage.js?v=20261230"></script>
   <script src="firebase-config.js"></script>
-  <script src="sync.js"></script>
-  <script src="app.js"></script>
+  <script src="sync.js?v=20261230"></script>
+  <script src="names.js?v=20261230"></script>
+  <script src="app.js?v=20261230"></script>
 </body>
 </html>

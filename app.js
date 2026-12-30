@@ -13,7 +13,7 @@
 
   let state = { sites: [], pages: [], categories: [], backgrounds: [], settings: {} };
   let sortMode = false;
-  let panelTab = 'categories';
+  let panelTab = 'menu';
   let query = ''; // 検索欄の文字
 
   // ===== 小さな道具 =====
@@ -95,7 +95,7 @@
 
   // 初めて開いたときに入れる見本です。
   function sampleData() {
-    const changes = [saveSetting('started', true)];
+    const changes = [saveSetting('started', true), saveSetting('shortNames', true)];
     const categories = [['動画', 'card'], ['調べもの', 'list']].map(([name, view], index) => {
       const category = { id: newId(), name, view, order: index + 1, collapsed: false, sample: true };
       changes.push(put('categories', category));
@@ -132,9 +132,9 @@
     $('#sort-toggle').setAttribute('aria-pressed', sortMode);
     $('#sort-toggle').textContent = sortMode ? '並び替えを終了' : '並び替え';
     $('#sort-hint').hidden = !sortMode;
-    $('#sort-hint').textContent = isTouch
+    $('#sort-hint').firstElementChild.textContent = isTouch
       ? '矢印のボタンでリンクを動かせます。カテゴリは「•••」から動かせます。別のカテゴリに移すときは、リンクの編集で選び直します。'
-      : '並び替え中です。リンクやカテゴリをドラッグして動かし、終わったら「並び替えを終了」を押してください。';
+      : 'リンクやカテゴリをドラッグして動かせます。';
     renderMain();
     renderBackground();
     if ($('#panel').open) renderPanel();
@@ -146,8 +146,7 @@
       $('#main').replaceChildren(searchSection());
       return;
     }
-    $('#main').replaceChildren(...loginNotice(), favoriteSection(), ...sortedCategories().map(categorySection),
-      h('div', {}, h('button', { type: 'button', class: 'button glass', onclick: () => addCategory() }, '＋ カテゴリを追加')));
+    $('#main').replaceChildren(...loginNotice(), favoriteSection(), ...sortedCategories().map(categorySection));
   }
 
   // 空白で区切った言葉を、すべて含むリンクを探します。
@@ -156,7 +155,7 @@
     const categories = new Map(sortedCategories().map((category, index) => [category.id, { name: category.name, index }]));
     const readable = (url) => { try { return decodeURI(url); } catch { return url; } };
     return state.pages.filter((page) => {
-      const text = normalize([siteOf(page).name, page.name, page.url, readable(page.url), page.memo, categories.get(page.categoryId)?.name ?? ''].join('\n'));
+      const text = normalize([siteOf(page).name, page.name, page.title ?? '', page.url, readable(page.url), page.memo, categories.get(page.categoryId)?.name ?? ''].join('\n'));
       return words.every((word) => text.includes(word));
     }).sort((a, b) => (categories.get(a.categoryId)?.index ?? 0) - (categories.get(b.categoryId)?.index ?? 0) || byOrder(a, b));
   }
@@ -191,11 +190,6 @@
   function categorySection(category) {
     const pages = pagesIn(category.id);
     const open = sortMode || !category.collapsed;
-    const viewButton = (view, label) => h('button', {
-      type: 'button', 'aria-pressed': String(category.view === view), 'data-key': `view-${view}-${category.id}`,
-      onclick: () => save([put('categories', { ...category, view })]),
-    }, label);
-
     return h('section', {
       class: 'section glass', 'aria-label': category.name, 'data-category': category.id,
       draggable: sortMode && !isTouch && 'true', 'data-drag': 'category',
@@ -207,21 +201,26 @@
         onclick: () => !sortMode && save([put('categories', { ...category, collapsed: !category.collapsed })]),
       }, h('span', { class: 'arrow' }, '▼'), h('span', { class: 'name' }, category.name), h('span', { class: 'count' }, `${pages.length}件`))),
       h('div', { class: 'section-tools' },
-        h('button', { type: 'button', class: 'button slim', onclick: () => openLinkDialog({ categoryId: category.id }) }, '＋ 追加'),
-        h('div', { class: 'segment', role: 'group', 'aria-label': '表示形式' }, viewButton('card', 'カード'), viewButton('list', 'リスト')),
         h('button', {
           type: 'button', class: 'icon-button', 'aria-label': `${category.name}のメニュー`, 'aria-haspopup': 'menu', 'data-key': `menu-${category.id}`,
           onclick: (event) => openMenu(event.currentTarget, categoryMenu(category)),
         }, '•••'))),
     open && (pages.length || sortMode
       ? h('ul', { class: `links ${category.view}`, 'data-list': 'page' }, pages.map((page) => linkItem(page, 'page')))
-      : h('p', { class: 'empty' }, 'まだリンクがありません。「＋ 追加」から登録できます。')));
+      : h('p', { class: 'empty' }, 'まだリンクがありません。右の「•••」から登録できます。')));
   }
 
   // kind は 'favorite'（お気に入り）、'page'（カテゴリ内）、'result'（検索結果）のどれかです。
+  // トップページは、サイト名だけを表示します。ほかのページは、ページ名の下にサイト名を添えます。
+  function displayNames(page, site) {
+    const siteOnly = page.name === PortalNames.TOP_PAGE || normalize(page.name) === normalize(site.name);
+    return siteOnly ? { main: site.name || page.name, sub: '' } : { main: page.name, sub: site.name };
+  }
+
   function linkItem(page, kind) {
     const site = siteOf(page);
-    const details = [`${site.name}｜${page.name}`, page.memo && `メモ：${page.memo}`, page.url].filter(Boolean).join('\n');
+    const { main, sub } = displayNames(page, site);
+    const details = [page.title || `${site.name}｜${page.name}`, page.memo && `メモ：${page.memo}`, page.url].filter(Boolean).join('\n');
     return h('li', {
       class: 'link', 'data-drag': kind, 'data-id': page.id, 'data-key': sortMode && `sort-${kind}-${page.id}`,
       draggable: sortMode && !isTouch && 'true', tabindex: sortMode && '0',
@@ -229,19 +228,19 @@
     h('a', { href: page.url, target: '_blank', rel: 'noopener noreferrer', title: details, tabindex: sortMode && '-1' },
       favicon(page, site),
       h('span', { class: 'text' },
-        h('span', { class: 'page' }, page.name),
-        h('span', { class: 'site' }, site.name,
-          kind === 'result' && ` ・ ${findById(state.categories, page.categoryId)?.name ?? ''}`,
+        h('span', { class: 'page' }, main),
+        (sub || page.memo || kind === 'result') && h('span', { class: 'site' },
+          [sub, kind === 'result' && findById(state.categories, page.categoryId)?.name].filter(Boolean).join(' ・ '),
           page.memo && kind !== 'result' && h('span', { class: 'memo-mark' }, 'メモ')),
         kind === 'result' && page.memo && h('span', { class: 'memo-line' }, page.memo))),
     sortMode && isTouch ? moveButtons(page, kind) : h('div', { class: 'link-tools' },
       h('button', {
         type: 'button', class: `icon-button star${page.favorite ? ' on' : ''}`, 'aria-pressed': String(page.favorite),
-        'aria-label': `${page.name}をお気に入りに入れる`, title: page.favorite ? 'お気に入りから外す' : 'お気に入りに入れる',
+        'aria-label': `${main}をお気に入りに入れる`, title: page.favorite ? 'お気に入りから外す' : 'お気に入りに入れる',
         'data-key': `star-${kind}-${page.id}`, onclick: () => toggleFavorite(page),
       }, page.favorite ? '★' : '☆'),
       h('button', {
-        type: 'button', class: 'icon-button', 'aria-label': `${page.name}のメニュー`, 'aria-haspopup': 'menu', 'data-key': `more-${kind}-${page.id}`,
+        type: 'button', class: 'icon-button', 'aria-label': `${main}のメニュー`, 'aria-haspopup': 'menu', 'data-key': `more-${kind}-${page.id}`,
         onclick: (event) => openMenu(event.currentTarget, [
           ['詳しく見る', () => showDetails(page)],
           ['編集', () => openLinkDialog({ page })],
@@ -254,7 +253,7 @@
   // 指で並び替えるためのボタンです。
   function moveButtons(page, kind) {
     const button = (label, name, back) => h('button', {
-      type: 'button', class: 'icon-button', 'aria-label': `${page.name}を${name}`, 'data-key': `${back ? 'back' : 'forward'}-${kind}-${page.id}`,
+      type: 'button', class: 'icon-button', 'aria-label': `${displayNames(page, siteOf(page)).main}を${name}`, 'data-key': `${back ? 'back' : 'forward'}-${kind}-${page.id}`,
       onclick: (event) => moveItem(event.currentTarget.closest('.link'), back),
     }, label);
     return h('div', { class: 'link-tools' }, button('◀', '前へ', true), button('▶', '後ろへ', false));
@@ -263,8 +262,8 @@
   // 省略された名前やメモの全文を表示します。
   async function showDetails(page) {
     const category = findById(state.categories, page.categoryId)?.name ?? '';
-    const text = [`サイト名：${siteOf(page).name}`, `カテゴリ：${category}`, `URL：${page.url}`, page.memo && `\nメモ：\n${page.memo}`].filter(Boolean).join('\n');
-    if (await ask(page.name, text, [{ label: '編集', value: true }], '閉じる')) openLinkDialog({ page });
+    const text = [`サイト名：${siteOf(page).name}`, page.title && `元の題名：${page.title}`, `カテゴリ：${category}`, `URL：${page.url}`, page.memo && `\nメモ：\n${page.memo}`].filter(Boolean).join('\n');
+    if (await ask(displayNames(page, siteOf(page)).main, text, [{ label: '編集', value: true }], '閉じる')) openLinkDialog({ page });
   }
 
   // ファビコンはGoogleの無料の仕組みから取得します。送るのはドメイン名（例：youtube.com）だけです。
@@ -373,8 +372,24 @@
     }
     $('#open-bulk').hidden = Boolean(page);
     updateSiteQuestion();
-    $('#link-dialog').showModal();
+    autoNames = { siteName: '', pageName: '' };
+    $('#link-dialog').show();
+    updateSide();
+    $('#link-dialog').scrollTop = 0;
     form.elements[page ? 'pageName' : 'url'].focus();
+  }
+
+  // URLを入れたら、空いているサイト名とページ名に短い名前を入れます。手で入れた名前は変えません。
+  let autoNames = { siteName: '', pageName: '' };
+  function fillNames() {
+    const { elements } = $('#link-form');
+    const url = PortalStorage.cleanUrl(elements.url.value);
+    if (editingPage || !url || !hostOf(url).includes('.')) return;
+    const names = guessNames('', url);
+    for (const key of ['siteName', 'pageName']) {
+      if (elements[key].value.trim() && elements[key].value !== autoNames[key]) continue;
+      elements[key].value = autoNames[key] = names[key];
+    }
   }
 
   const findSiteByName = (name) => state.sites.find((site) => normalize(site.name) === normalize(name));
@@ -394,6 +409,7 @@
       $('.form-error', event.currentTarget).textContent = message;
       field.focus();
     };
+    fillNames();
     const url = PortalStorage.cleanUrl(elements.url.value);
     const siteName = elements.siteName.value.trim();
     const pageName = elements.pageName.value.trim();
@@ -414,7 +430,8 @@
       changes.push(put('sites', site));
     }
 
-    const categoryId = elements.categoryId.value;
+    // 入力している間に、選んだカテゴリが削除されていたら「未分類」に入れます。
+    const categoryId = findById(state.categories, elements.categoryId.value)?.id ?? UNCATEGORIZED;
     if (!findById(state.categories, categoryId)) changes.push(put('categories', uncategorized()));
     const favorite = elements.favorite.checked;
     const page = {
@@ -422,6 +439,7 @@
       siteId: site.id,
       name: pageName,
       url,
+      ...(current?.title && current.url === url && { title: current.title }),
       categoryId,
       memo: elements.memo.value.trim(),
       favorite,
@@ -442,7 +460,7 @@
 
   // 複製したリンクは、元のリンクのすぐ後ろに入れます。
   function duplicatePage(page) {
-    const { sample, ...original } = page;
+    const { sample, before, ...original } = page;
     const copy = { ...original, id: newId(), name: `${page.name}のコピー`, favorite: false };
     const pages = pagesIn(page.categoryId);
     pages.splice(pages.findIndex((item) => item.id === page.id) + 1, 0, copy);
@@ -456,38 +474,13 @@
 
   // ===== まとめて追加 =====
 
-  const hostOf = (url) => new URL(url).hostname.replace(/^www\./, '');
+  const { hostOf } = PortalNames;
 
-  // ドメイン名から、サイト名の候補を作ります。例：www.amazon.co.jp → Amazon
-  function nameFromHost(host) {
-    if (/^[\d.]+$|^\[/.test(host)) return host;
-    const labels = host.split('.');
-    const suffix = /^(co|ne|or|go|ac|ed|lg|gr|com|org|net)\.[a-z]{2}$/.test(labels.slice(-2).join('.')) ? 2 : 1;
-    const label = labels[Math.max(0, labels.length - suffix - 1)];
-    return label[0].toUpperCase() + label.slice(1);
-  }
-
-  // 「ページ名 - サイト名」のような題名を、サイト名とページ名に分けます。
-  const splitTitle = (title) => title.split(/\s+[-–—|:]\s+|\s*[｜|]\s*/).map((part) => part.trim()).filter(Boolean);
-  // sharedName は、同じサイトのほかのページの題名にも共通して付いている名前です。
-  function guessNames(title, url, sharedName) {
-    const host = hostOf(url);
-    const known = state.pages.find((page) => hostOf(page.url) === host);
-    const parts = splitTitle(title);
-    const compact = (text) => normalize(text).replace(/[\s.]/g, '');
-    const isSiteName = (part) => compact(part).length >= 2 && [compact(host), compact(nameFromHost(host))].includes(compact(part));
-    const index = parts.findLastIndex((part) => isSiteName(part) || part === sharedName);
-    // 「Amazon.co.jp」と「Amazon」のような表記の違いは、ドメイン名から作った名前にそろえます。
-    const found = parts[index];
-    const siteName = known ? siteOf(known).name : found && compact(found) !== compact(host) ? found : nameFromHost(host);
-    const rest = parts.filter((part, i) => i !== index && normalize(part) !== normalize(siteName)).join(' - ');
-    const { pathname, search } = new URL(url);
-    let fallback = 'トップページ';
-    if (pathname !== '/' || search) {
-      const last = pathname.split('/').filter(Boolean).at(-1) ?? 'ページ';
-      try { fallback = decodeURIComponent(last); } catch { fallback = last; }
-    }
-    return { siteName: siteName.slice(0, 60), pageName: (rest || fallback).slice(0, 60) };
+  // 題名とURLから、短いサイト名とページ名を作ります。登録済みのサイトなら、その名前にそろえます。
+  function guessNames(title, url, shared) {
+    const known = state.pages.find((page) => hostOf(page.url) === hostOf(url));
+    const { siteName, pageName } = PortalNames.guess(title, url, { known: known && siteOf(known).name, shared });
+    return { siteName: siteName.slice(0, 60), pageName: pageName.slice(0, 60) };
   }
 
   // ブラウザが書き出したブックマークのファイルを読みます。フォルダ名がカテゴリ名になります。
@@ -507,7 +500,7 @@
   function readPastedLinks(text, category) {
     return text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
       const url = line.match(/https?:\/\/[^\s<>"'、。」）]+/i)?.[0];
-      if (url) return { url, title: line.replace(url, '').replace(/^[\s,、・:：\-]+|[\s,、:：\-]+$/g, ''), category };
+      if (url) return { url, title: line.replace(url, '').replace(/^[\s,、・:：\-]+|[\s,、:：\-]+$/g, ''), category, typed: true };
       return { url: line.includes('.') ? line : '', title: '', category };
     });
   }
@@ -518,13 +511,16 @@
     const found = new Map();
     for (const link of links) {
       const url = PortalStorage.cleanUrl(link.url);
-      if (url && !found.has(url)) found.set(url, { url, title: link.title, category: link.category });
+      if (url && !found.has(url)) found.set(url, { ...link, url });
     }
     const items = [...Map.groupBy(found.values(), ({ url }) => siteKeyOf(url)).values()].flatMap((members) => {
       const sharedName = findSharedName(members.map(({ title }) => title));
-      return members.map(({ url, title, category }) => {
+      return members.map(({ url, title, category, typed }) => {
         const exists = registered.has(url);
-        return { url, category, exists, selected: !exists, ...guessNames(title, url, sharedName) };
+        const names = guessNames(title, url, sharedName);
+        // URLと一緒に自分で書いた短い名前は、そのままページ名にします。
+        if (typed && title && !PortalNames.isLong(title) && normalize(title) !== normalize(names.siteName)) names.pageName = title;
+        return { url, title, category, exists, selected: !exists, ...names };
       });
     });
     return { items, skipped: links.length - items.length };
@@ -532,7 +528,7 @@
 
   // 「動画1 - ニコニコ動画」「動画2 - ニコニコ動画」のように、題名の終わりに共通する名前を探します。
   function findSharedName(titles) {
-    const endings = titles.map(splitTitle).filter((parts) => parts.length > 1).map((parts) => parts.at(-1));
+    const endings = titles.map(PortalNames.split).filter((parts) => parts.length > 1).map((parts) => parts.at(-1));
     if (endings.length < 2) return undefined;
     const name = mostCommon(endings);
     return endings.filter((ending) => ending === name).length > titles.length / 2 ? name : undefined;
@@ -559,8 +555,9 @@
     return {
       url, exists, selected: !exists, members,
       category: top?.category ?? mostCommon(members.map((item) => item.category)),
-      siteName: mostCommon(members.map((item) => item.siteName)),
-      pageName: 'トップページ',
+      siteName: (top ?? { siteName: mostCommon(members.map((item) => item.siteName)) }).siteName,
+      pageName: PortalNames.TOP_PAGE,
+      title: top?.title,
     };
   }
 
@@ -722,6 +719,7 @@
       pageIds.push(id);
       changes.push(put('pages', {
         id, siteId: sites.get(siteKey), name: item.pageName.trim(), url: item.url, categoryId: categories.get(categoryKey),
+        ...(item.title && item.title !== item.pageName.trim() && { title: item.title.slice(0, 300) }),
         memo: '', favorite: false, order: order + index, favoriteOrder: favoriteOrder + index,
       }));
     });
@@ -739,6 +737,102 @@
     await save([...pages.map((page) => remove('pages', page.id)), ...removeEmptySites(pages), ...categories.map((category) => remove('categories', category.id)), saveSetting('lastBulk', null)], 'まとめて追加を取り消しました');
   }
 
+  // ===== 登録済みの名前を短くする =====
+
+  // 自動で付いた長い名前と、ドメイン名から作った名前だけを変えます。前の名前は before に残します。
+  function shortNameChanges() {
+    const sites = new Map(state.sites.map((site) => [site.id, site]));
+    const byName = new Map(state.sites.map((site) => [normalize(site.name), site.id]));
+    const targets = new Map(state.pages.map((page) => [page.id, PortalNames.shortenSite(siteOf(page).name, page.url).slice(0, 60)]));
+    const changes = [];
+    const moved = [];
+    for (const site of state.sites) {
+      const pages = state.pages.filter((page) => page.siteId === site.id);
+      for (const [name, members] of Map.groupBy(pages, (page) => targets.get(page.id))) {
+        let siteId = site.id;
+        if (name !== site.name) {
+          const key = normalize(name);
+          if (!byName.has(key) && members.length === pages.length) {
+            changes.push(put('sites', { ...site, name, before: site.name }));
+            byName.set(key, site.id);
+          } else if (!byName.has(key)) {
+            byName.set(key, newId());
+            changes.push(put('sites', { id: byName.get(key), name }));
+          }
+          siteId = byName.get(key);
+        }
+        for (const page of members) {
+          const pageName = PortalNames.shortenPage(page.name, page.url, name);
+          if (pageName === page.name && siteId === site.id) continue;
+          const before = { name: page.name, short: pageName, siteId, site: { id: site.id, name: site.name } };
+          const next = { ...page, name: pageName, siteId, before };
+          if (pageName !== page.name && !page.title && page.name !== PortalNames.TOP_PAGE) next.title = page.name;
+          changes.push(put('pages', next));
+          if (siteId !== site.id) moved.push(page);
+        }
+      }
+    }
+    // 全部のページが別のサイトに移ったら、空になったサイトを片付けます。
+    for (const siteId of new Set(moved.map((page) => page.siteId))) {
+      const stays = state.pages.some((page) => page.siteId === siteId && !moved.includes(page));
+      const receives = changes.some((change) => change.store === 'pages' && change.put.siteId === siteId);
+      if (!stays && !receives && sites.has(siteId)) changes.push(remove('sites', siteId));
+    }
+    return changes;
+  }
+
+  const countPages = (changes) => {
+    const siteIds = new Set(changes.filter((change) => change.store === 'sites' && change.put).map((change) => change.put.id));
+    const pageIds = new Set(changes.filter((change) => change.store === 'pages').map((change) => change.put.id));
+    return state.pages.filter((page) => pageIds.has(page.id) || siteIds.has(page.siteId)).length;
+  };
+
+  async function shortenNames() {
+    const changes = shortNameChanges();
+    if (!changes.length) return toast('短くできる名前はありませんでした');
+    return save([...changes, saveSetting('shortNames', true)], `${countPages(changes)}件のリンクの名前を短くしました。設定から元に戻せます。`);
+  }
+
+  // 登録済みの名前を、一度だけ自動で短くします。ほかの端末ですでに行っていれば、何もしません。
+  let shortening = false;
+  async function shortenOnce() {
+    if (shortening || state.settings.shortNames || [...state.pages, ...state.sites].some((item) => 'before' in item)) return;
+    shortening = true;
+    try {
+      const changes = shortNameChanges();
+      await save([...changes, saveSetting('shortNames', true)], changes.length ? `${countPages(changes)}件のリンクの名前を短くしました。設定から元に戻せます。` : '');
+    } finally {
+      shortening = false;
+    }
+  }
+
+  const shortened = () => [...state.pages, ...state.sites].filter((item) => item.before);
+
+  // 短くしたあとに自分で直した名前は、そのまま残します。
+  async function restoreNames() {
+    if (!await ask('名前を短くする前に戻しますか？', '自動で短くしたサイト名とページ名を、前の名前に戻します。あとから自分で直した名前は、そのまま残ります。', [{ label: '元に戻す', value: true }])) return;
+    const changes = [];
+    const pages = state.pages.map((page) => {
+      const { before } = page;
+      if (!before) return page;
+      const next = { ...page, before: false };
+      if (page.name === before.short) next.name = before.name;
+      if (page.siteId === before.siteId) next.siteId = before.site.id;
+      if (next.title === next.name) delete next.title;
+      changes.push(put('pages', next));
+      return next;
+    });
+    const used = new Set(pages.map((page) => page.siteId));
+    for (const site of state.sites) {
+      if (!used.has(site.id)) changes.push(remove('sites', site.id));
+      else if (site.before) changes.push(put('sites', { ...site, name: site.before, before: false }));
+    }
+    for (const { before } of state.pages) {
+      if (before && used.has(before.site.id) && !findById(state.sites, before.site.id)) changes.push(put('sites', before.site));
+    }
+    await save(changes, '名前を元に戻しました');
+  }
+
   // ===== サイトの操作 =====
 
   function renameSite(site) {
@@ -747,7 +841,8 @@
       onSave: (name) => {
         const other = findSiteByName(name);
         if (other && other.id !== site.id) return `「${other.name}」はすでに登録されています。別の名前にしてください。`;
-        return save([put('sites', { ...site, name })], 'サイト名を変更しました');
+        const { before, ...rest } = site;
+        return save([put('sites', { ...rest, name })], 'サイト名を変更しました');
       },
     });
   }
@@ -808,6 +903,7 @@
   function categoryMenu(category) {
     const categories = sortedCategories();
     return [
+      ['リンクを追加', () => openLinkDialog({ categoryId: category.id })],
       ['名前を変更', () => renameCategory(category)],
       [category.view === 'card' ? 'リスト型にする' : 'カード型にする', () => save([put('categories', { ...category, view: category.view === 'card' ? 'list' : 'card' })])],
       ['上へ移動', () => moveCategory(category, -1), { disabled: categories[0].id === category.id }],
@@ -1187,13 +1283,14 @@
     if (lost.length && !findById(state.categories, UNCATEGORIZED)) changes.push(put('categories', uncategorized()));
     changes.push(...lost.map((page) => put('pages', { ...page, categoryId: UNCATEGORIZED })));
     const missingSites = new Map(state.pages.filter((page) => !findById(state.sites, page.siteId)).map((page) => [page.siteId, page]));
-    missingSites.forEach((page, id) => changes.push(put('sites', { id, name: nameFromHost(hostOf(page.url)) })));
+    missingSites.forEach((page, id) => changes.push(put('sites', { id, name: PortalNames.guess('', page.url).siteName })));
     return changes;
   }
 
   const syncHandlers = {
     onStatus({ state: syncState, message }) {
       if (syncState === 'error' && message) toast(message, true);
+      if (syncState === 'synced') shortenOnce();
       if ($('#panel').open && panelTab === 'settings') renderPanel();
     },
     async onRemoteChange() {
@@ -1216,16 +1313,33 @@
   // ===== 編集パネル =====
 
   const PANEL_TABS = {
+    menu: ['メニュー', () => []], // 中身は index.html にあります
     categories: ['カテゴリ', categoryPanel],
     sites: ['サイト・ページ', sitePanel],
     backgrounds: ['背景画像', backgroundPanel],
     settings: ['設定', settingsPanel],
   };
 
-  function openPanel(tab = panelTab) {
-    panelTab = tab;
+  // サイドバーか入力欄が開いている間は、隠れないようにリンクの一覧を左に寄せます。
+  function updateSide() {
+    const open = $('#panel').open || $('#link-dialog').open;
+    document.body.classList.toggle('side-open', open);
+    $('#open-panel').setAttribute('aria-expanded', open);
+  }
+
+  function closeSide() {
+    $('#link-dialog').close();
+    $('#panel').close();
+    updateSide();
+  }
+
+  // 歯車を押すと開き、もう一度押すと閉じます。
+  function toggleSide() {
+    if ($('#panel').open || $('#link-dialog').open) return closeSide();
+    panelTab = 'menu';
     renderPanel();
-    $('#panel').showModal();
+    $('#panel').show();
+    updateSide();
   }
 
   function renderPanel() {
@@ -1233,7 +1347,9 @@
       type: 'button', role: 'tab', 'aria-selected': String(key === panelTab), 'data-key': `tab-${key}`,
       onclick: () => { panelTab = key; render(); },
     }, label)));
+    $('#panel-menu').hidden = panelTab !== 'menu';
     const body = $('#panel-body');
+    body.hidden = panelTab === 'menu';
     const { scrollTop } = body;
     body.replaceChildren(...PANEL_TABS[panelTab][1]());
     body.scrollTop = scrollTop;
@@ -1354,6 +1470,12 @@
             onchange: (event) => save([saveSetting('favicons', event.target.checked)]),
           }), 'アイコンを自動で取得する'),
         h('p', {}, '取得のため、登録したサイトのドメイン名（例：youtube.com）だけがGoogleに送られます。オフにすると、サイト名の頭文字を表示します。')),
+      h('div', { class: 'panel-group' },
+        h('h3', {}, 'サイト名とページ名'),
+        h('p', {}, '長い名前を短くします。自分で付けた短い名前は変えません。'),
+        h('div', { class: 'button-line' },
+          h('button', { type: 'button', class: 'button', 'data-key': 'shorten', onclick: shortenNames }, '長い名前を短くする'),
+          shortened().length > 0 && h('button', { type: 'button', class: 'button', 'data-key': 'restore', onclick: restoreNames }, '短くする前に戻す'))),
       samples.length > 0 && h('div', { class: 'panel-group' },
         h('h3', {}, '見本のリンク'),
         h('button', { type: 'button', class: 'button danger', onclick: () => deleteSamples(samples) }, `見本をまとめて削除（${samples.length}件）`)),
@@ -1373,18 +1495,31 @@
 
   function setUpEvents() {
     $('#add-link').addEventListener('click', () => openLinkDialog());
-    $('#open-panel').addEventListener('click', () => openPanel());
-    $('#sort-toggle').addEventListener('click', () => {
+    $('#open-panel').addEventListener('click', toggleSide);
+    $('#menu-bulk').addEventListener('click', openBulkDialog);
+    $('#menu-category').addEventListener('click', addCategory);
+    const toggleSort = () => {
       sortMode = !sortMode;
       query = $('#search').value = '';
+      if (sortMode) closeSide();
       render();
-    });
+    };
+    $('#sort-toggle').addEventListener('click', toggleSort);
+    $('#sort-end').addEventListener('click', toggleSort);
+    for (const dialog of [$('#panel'), $('#link-dialog')]) dialog.addEventListener('close', updateSide);
+    // サイドバーを見出しのすぐ下に置くため、見出しの下端の位置を測ります。
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty('--header-bottom', `${Math.round($('.header').getBoundingClientRect().bottom)}px`);
+    }).observe($('.header'));
     $('#search').addEventListener('input', (event) => {
       query = event.target.value.trim();
       if (query) sortMode = false;
       render();
     });
-    $('#next-background').addEventListener('click', () => showBackground(pickBackground(backgroundId)));
+    $('#next-background').addEventListener('click', () => {
+      showBackground(pickBackground(backgroundId));
+      if (matchMedia('(max-width: 679px)').matches) closeSide(); // スマホでは背景が隠れるので閉じます。
+    });
     $('#fix-background').addEventListener('click', () => toggleFixedBackground(backgroundId));
     // 同じファイルをもう一度選べるように、読み込んだあとは選択を空にします。
     $('#image-file').addEventListener('change', async (event) => {
@@ -1398,6 +1533,11 @@
       if (file) await importBackup(file);
     });
     $('#link-form').addEventListener('submit', submitLink);
+    $('#link-form').elements.url.addEventListener('input', fillNames);
+    // 自動で入った名前は、欄を選んで打ち始めるとそのまま置き換わります。
+    for (const key of ['siteName', 'pageName']) {
+      $('#link-form').elements[key].addEventListener('focus', (event) => { if (event.target.value && event.target.value === autoNames[key]) event.target.select(); });
+    }
     $('#link-form').elements.siteName.addEventListener('input', updateSiteQuestion);
     $('#open-bulk').addEventListener('click', () => {
       $('#link-dialog').close();
@@ -1427,7 +1567,11 @@
       if (!event.target.closest('#menu') && !menuOwner?.contains(event.target)) closeMenu();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !$('#menu').hidden) closeMenu(true);
+      if (event.key !== 'Escape' || event.isComposing) return;
+      if (!$('#menu').hidden) closeMenu(true);
+      else if ($('dialog:modal') || event.target.id === 'search') return; // 手前の確認画面や検索欄の操作を優先します。
+      else if ($('#link-dialog').open) $('#link-dialog').close();
+      else $('#panel').close();
     });
     // 別のタブで編集した内容を、このタブに戻ってきたときに反映します。
     window.addEventListener('focus', async () => {
@@ -1469,6 +1613,7 @@
     }
     setUpEvents();
     render();
+    if (!state.settings.syncUser) await shortenOnce(); // 同期中の端末では、最新の内容を受け取ってから行います。
     PortalSync.start(syncHandlers);
     navigator.storage?.persist?.().catch(() => {}); // データを自動で消さないよう、ブラウザに頼みます。
   }
