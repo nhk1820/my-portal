@@ -1460,14 +1460,14 @@
       checking: '分割ビューを確かめています…',
       ready: `つながっています（版 ${version}）。`,
       missing: '分割ビューとつながりません。Chromeに拡張機能が入っていないか、0.3.0より古い版です。拡張機能を更新しても直らないときは、このページを読み直してください。',
-      noreply: '分割ビューから返事がありません。このページを読み直してください。直らないときは、Chromeの拡張機能の画面で「配信分割ビュー」がオンかを確かめてください。',
+      noreply: '分割ビューから返事がありません。このページを読み直してください。直らないときは、Chromeの拡張機能の画面で「Split_screen_feature」がオンかを確かめてください。',
       outdated: `分割ビューの更新が必要です（今の版 ${version}）。`,
     };
     const button = (label, action, options = {}) => h('button', { type: 'button', class: `button ${options.primary ? 'primary' : ''}`, 'data-key': options.key, disabled: options.disabled, onclick: action }, label);
     return [
       h('div', { class: 'panel-group' },
         h('h3', {}, '分割ビュー'),
-        h('p', {}, 'YouTube・Twitch・Kickの配信を、1つのタブに3画面か4画面で並べます。'),
+        h('p', {}, 'YouTube・Twitch・Kickの配信を、1つのタブに2〜4画面で並べます。'),
         h('p', { role: 'status' }, text[splitState]),
         h('div', { class: 'button-line' },
           splitState === 'ready' && button(busy ? '開いています…' : '分割ビューを開く', openSplitView, { primary: true, key: 'split-open', disabled: busy }),
