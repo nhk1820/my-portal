@@ -74,14 +74,14 @@ const PortalSplitView = (() => {
   // 分割ビューの中では、リンクを空いている画面で開き、⌘Rでこの画面だけを更新します。
   if (embedded) {
     const tell = (type, data) => window.parent.postMessage({ type: `split-view:${type}`, ...data }, VIEWER);
-    // 分割ビューが0.5.0以降なら、httpsのリンクはすべて分割ビューの中で開けます。
+    // 分割ビューが0.5.0以降なら、どのサイトのリンクも分割ビューの中で開けます。古い「http:」はhttpsに直します。
     const all = window.name === 'split-view:all';
     const STREAMS = /(^|\.)(youtube\.com|youtu\.be|twitch\.tv|kick\.com)$/;
     document.addEventListener('click', (event) => {
       const link = event.target.closest?.('a[href]');
-      if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || !(all ? link.protocol === 'https:' : STREAMS.test(link.hostname))) return;
+      if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || !(all ? /^https?:$/.test(link.protocol) : STREAMS.test(link.hostname))) return;
       event.preventDefault();
-      tell('open', { url: link.href });
+      tell('open', { url: link.href.replace(/^http:/, 'https:') });
     });
     document.addEventListener('pointerdown', () => tell('select'), true);
     document.addEventListener('keydown', (event) => {
