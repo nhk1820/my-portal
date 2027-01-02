@@ -1317,6 +1317,8 @@
     categories: ['カテゴリ', categoryPanel],
     sites: ['サイト・ページ', sitePanel],
     backgrounds: ['背景画像', backgroundPanel],
+    // 分割ビューはパソコンのChrome用の拡張機能なので、スマホには出しません。
+    ...(thisDevice === 'pc' && { split: ['分割ビュー', splitPanel] }),
     settings: ['設定', settingsPanel],
   };
 
@@ -1345,7 +1347,11 @@
   function renderPanel() {
     $('.tabs').replaceChildren(...Object.entries(PANEL_TABS).map(([key, [label]]) => h('button', {
       type: 'button', role: 'tab', 'aria-selected': String(key === panelTab), 'data-key': `tab-${key}`,
-      onclick: () => { panelTab = key; render(); },
+      onclick: () => {
+        panelTab = key;
+        render();
+        if (key === 'split') PortalSplitView.check();
+      },
     }, label)));
     $('#panel-menu').hidden = panelTab !== 'menu';
     const body = $('#panel-body');
@@ -1444,6 +1450,33 @@
         : h('p', { class: 'empty' }, 'まだ画像がありません。今は標準の背景を表示しています。'),
       state.backgrounds.length > 0 && !usableBackgrounds().length && h('p', { class: 'empty' }, `${TARGETS[thisDevice]}の画像がないため、この端末では標準の背景を表示しています。`),
     ].filter(Boolean);
+  }
+
+  // 分割ビュー（Chromeの拡張機能）とのつながりを示し、ここから開けるようにします。
+  function splitPanel() {
+    const { state: splitState, version, busy } = PortalSplitView.getStatus();
+    const text = {
+      checking: '分割ビューを確かめています…',
+      ready: `つながっています（版 ${version}）。`,
+      missing: '分割ビューとつながりません。Chromeに拡張機能が入っていないか、0.3.0より古い版です。拡張機能を更新しても直らないときは、このページを読み直してください。',
+      noreply: '分割ビューから返事がありません。このページを読み直してください。直らないときは、Chromeの拡張機能の画面で「配信分割ビュー」がオンかを確かめてください。',
+      outdated: `分割ビューの更新が必要です（今の版 ${version}）。`,
+    };
+    const button = (label, action, options = {}) => h('button', { type: 'button', class: `button ${options.primary ? 'primary' : ''}`, 'data-key': options.key, disabled: options.disabled, onclick: action }, label);
+    return [
+      h('div', { class: 'panel-group' },
+        h('h3', {}, '分割ビュー'),
+        h('p', {}, 'YouTube・Twitch・Kickの配信を、1つのタブに3画面か4画面で並べます。'),
+        h('p', { role: 'status' }, text[splitState]),
+        h('div', { class: 'button-line' },
+          splitState === 'ready' && button(busy ? '開いています…' : '分割ビューを開く', openSplitView, { primary: true, key: 'split-open', disabled: busy }),
+          !['ready', 'checking'].includes(splitState) && button('もう一度確かめる', () => PortalSplitView.check(), { primary: true, key: 'split-check' }),
+          !['ready', 'checking'].includes(splitState) && button('このページを読み直す', () => location.reload(), { key: 'split-reload' }))),
+    ];
+  }
+
+  async function openSplitView() {
+    if (!await PortalSplitView.openViewer()) toast('分割ビューを開けませんでした。', true);
   }
 
   let includeImages = true; // バックアップに背景画像を含めるかどうか
@@ -1576,6 +1609,7 @@
     // 別のタブで編集した内容を、このタブに戻ってきたときに反映します。
     window.addEventListener('focus', async () => {
       PortalSync.retry();
+      if ($('#panel').open && panelTab === 'split') PortalSplitView.check();
       try {
         const revision = await PortalStorage.readRevision();
         if (revision === state.settings.revision) return;
@@ -1585,6 +1619,7 @@
         console.error(error);
       }
     });
+    PortalSplitView.onChange(() => { if ($('#panel').open && panelTab === 'split') renderPanel(); });
     setUpSorting();
   }
 
