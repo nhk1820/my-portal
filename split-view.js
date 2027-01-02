@@ -9,6 +9,10 @@ const PortalSplitView = (() => {
   const TIMEOUT_MS = 3000;
   const OPEN_TIMEOUT_MS = 8000; // 分割ビューの画面が開くまで待つ時間
 
+  // 分割ビューの1画面として表示されているかどうか。そのときは起動ボタンを出しません。
+  const VIEWER = `chrome-extension://${EXTENSION_ID}`;
+  const embedded = window.parent !== window && location.ancestorOrigins?.[0] === VIEWER;
+
   let status = { state: 'checking', version: '', features: [], busy: false };
   let handler = () => {};
   let checking = null;
@@ -60,11 +64,31 @@ const PortalSplitView = (() => {
   async function openViewer() {
     if (status.busy) return true;
     update({ busy: true });
-    const reply = await send('openViewer', OPEN_TIMEOUT_MS);
+    // 拡張機能は開いたままの間に更新されることがあるので、対応している命令を毎回確かめます。
+    let reply = { ok: false };
+    if (await check()) reply = await send(status.features.includes('openHere') ? 'openHere' : 'openViewer', OPEN_TIMEOUT_MS);
     update({ busy: false });
-    if (!reply.ok) await check();
     return reply.ok;
   }
 
-  return { check, openViewer, getStatus: () => status, onChange: (callback) => { handler = callback; } };
+  // 分割ビューの中では、配信サイトのリンクを空いている画面で開き、⌘Rでこの画面だけを更新します。
+  if (embedded) {
+    const tell = (type, data) => window.parent.postMessage({ type: `split-view:${type}`, ...data }, VIEWER);
+    const STREAMS = /(^|\.)(youtube\.com|youtu\.be|twitch\.tv|kick\.com)$/;
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || !STREAMS.test(link.hostname)) return;
+      event.preventDefault();
+      tell('open', { url: link.href });
+    });
+    document.addEventListener('pointerdown', () => tell('select'), true);
+    document.addEventListener('keydown', (event) => {
+      const reload = event.key === 'F5' || (event.code === 'KeyR' && (event.metaKey || event.ctrlKey));
+      if (!reload || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      tell('reload');
+    }, true);
+  }
+
+  return { embedded, check, openViewer, getStatus: () => status, onChange: (callback) => { handler = callback; } };
 })();

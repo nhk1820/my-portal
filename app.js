@@ -1312,13 +1312,14 @@
 
   // ===== 編集パネル =====
 
+  const canSplit = thisDevice === 'pc' && !PortalSplitView.embedded;
   const PANEL_TABS = {
     menu: ['メニュー', () => []], // 中身は index.html にあります
     categories: ['カテゴリ', categoryPanel],
     sites: ['サイト・ページ', sitePanel],
     backgrounds: ['背景画像', backgroundPanel],
     // 分割ビューはパソコンのChrome用の拡張機能なので、スマホには出しません。
-    ...(thisDevice === 'pc' && { split: ['分割ビュー', splitPanel] }),
+    ...(canSplit && { split: ['分割ビュー', splitPanel] }),
     settings: ['設定', settingsPanel],
   };
 
@@ -1476,7 +1477,14 @@
   }
 
   async function openSplitView() {
-    if (!await PortalSplitView.openViewer()) toast('分割ビューを開けませんでした。', true);
+    if (await PortalSplitView.openViewer()) return;
+    // つながらない理由と直し方を、サイドバーに表示します。
+    $('#link-dialog').close();
+    panelTab = 'split';
+    if (!$('#panel').open) $('#panel').show();
+    renderPanel();
+    updateSide();
+    toast('分割ビューを開けませんでした。', true);
   }
 
   let includeImages = true; // バックアップに背景画像を含めるかどうか
@@ -1619,7 +1627,12 @@
         console.error(error);
       }
     });
-    PortalSplitView.onChange(() => { if ($('#panel').open && panelTab === 'split') renderPanel(); });
+    $('#open-split').hidden = !canSplit;
+    $('#open-split').addEventListener('click', openSplitView);
+    PortalSplitView.onChange(({ busy }) => {
+      $('#open-split').disabled = busy;
+      if ($('#panel').open && panelTab === 'split') renderPanel();
+    });
     setUpSorting();
   }
 
